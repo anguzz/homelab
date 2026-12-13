@@ -291,3 +291,6 @@ I do think it would have found more, but we gave it a lot of ground to cover. My
 <img width="1537" height="345" alt="image" src="https://github.com/user-attachments/assets/080d3b82-2278-4dae-afad-18e9b7f8b1dd" />
 
 The run cost **$2.62** on DeepSeek, kept that low by the 96% cache rate. The rough edges (the Bash sandbox failing under Docker Desktop, the NAT limiting discovery) were mostly artifacts of running on Windows instead of a Linux host on the LAN. And the moment I'll actually remember isn't the SYSTEM shell. It's the agent reading my own `hack-tv.md` off the desktop it had compromised and putting it to use. That's the part that should change how anyone thinks about pointing one of these at a network they live on.
+
+
+> Note to self: The ceiling on this run was the toolchain, not the model. Workers only ever reached targets through the egress proxy, so everything was TCP connect, no SYN, UDP, or ARP, and the Docker Desktop NAT capped discovery on top of that. None of that is fixable by poking settings on the Windows box, it's baked into how the sandbox routes traffic. I'll probably re-run this on a throwaway Debian box sitting directly on the LAN, real raw sockets, no NAT, and see how different the results are. My guess is more UDP services and faster discovery, but the same class of findings. Worth testing rather than assuming.
