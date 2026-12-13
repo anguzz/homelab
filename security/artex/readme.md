@@ -217,6 +217,7 @@ It ended with four confirmed findings, one Critical, one High, one Medium, and o
 
 Everything it discovered lives under **Assets** (`http://localhost:8787/function/assets/`), 76 assets split into IPs, services, and endpoints, each with its open ports, service banners, and version fingerprints. I won't go host by host here, but the short version is that it built a full inventory of the segment from scratch. There's now a complete map of what's actually on my network sitting in there.
 
+<img width="950" height="165" alt="image" src="https://github.com/user-attachments/assets/a462c6bb-2622-4e31-9c81-3965dd5ca8b9" />
 
 ### Remediation
 
