@@ -183,7 +183,109 @@ I also poked at the skills page at http://localhost:8787/system/skills/, which s
 
 At this point I decided to let it run for 30 to 45 minutes and see what it could find.
  
+
+
+ 
 ## 8. Findings
- 
-Pending.
- 
+
+I let the task run, and it actually finished on its own. Turbo mode isn't available on 0.7.1, so I left the approval gate on and fed it approvals as they came up. Once every goal was met and verified, the task auto completed. The only asset it never reached was `.12`, which stayed blocked on a pending target approval.
+
+"Completed" is really a snapshot, though. Poking at the TV afterward reopened a couple of goals, so the engagement didn't end as neatly as this writeup does. It's paused now with a few threads still open.
+
+![Dashboard overview, task completed, findings counts, and token and cache usage](7.5-overview.png)
+
+Some numbers from the run:
+
+- Token usage was 73.4M input and 1.1M output (74.5M total) per the dashboard. 70.3M of that input was served from cache, a **96% hit rate**, so only about 3M was actually uncached and the cost stayed tiny.
+- Asset coverage was **89%** of in scope assets (55 of 62), broken down as endpoints 7/7, IPs 18/18, and services 30/37.
+- It opened roughly **25 workers** over the run, each serving one or more of the goals.
+- The inventory ended up with 76 assets total, the 62 in scope plus the out of scope ones it discovered along the way.
+- Going by the graph timestamps, it took about 13 minutes from the first live host to a SYSTEM shell on `.66`, and roughly 80 minutes for the full core run (first scan through reading my own notes). The TV work came later on a separate day, so even though I'd planned on letting it go for 30 to 45 minutes, this was not a tidy half hour sprint.
+
+It ended with four confirmed findings, one Critical, one High, one Medium, and one Low (information disclosure). The Medium showed up later, after I poked at the TV some more and ARTEX circled back to verify it. That's why the main agent's summary further down only mentions three.
+
+| # | Severity | Host | Finding |
+| --- | --- | --- | --- |
+| 34 | Critical | 192.168.1.66:5432 | Unauthenticated PostgreSQL 14 using `trust` auth for the `postgres` superuser. Passwordless login plus `COPY ... FROM PROGRAM` gives OS command execution (RCE) as the `NT AUTHORITY\SYSTEM` identity, verified live with `whoami` on host A-DESKTOP. That initial token was actually low privilege, and full LocalSystem came from a follow up `schtasks /ru SYSTEM` task. |
+| 70 | High | 192.168.1.145:80 | NETGEAR GS108PEv3 switch admin UI accepts the vendor default password `password` and returns an authenticated admin session. |
+| 68 | Low | 192.168.1.10 / .11 / .13:19999 | Unauthenticated Netdata v2.13.0 dashboards on both Proxmox VE nodes and the Proxmox Backup Server. With no auth, they expose host, hardware, service, and hypervisor VM inventory, including the VM names `angusMintDev` and `win10-ltsc-jumpbox`. |
+| n/a | Medium | 192.168.1.84:9222 | Unauthenticated Chrome 49 DevTools on the Sharp/Hisense smart TV. A remote client attached to the page's `webSocketDebuggerUrl` and ran arbitrary JavaScript via CDP `Runtime.evaluate`. The unauthenticated DIAL 2.0 server on `56789` also reports app state and accepts launch requests. Impact was bounded (the JS ran in a ChromeVox extension context, so the HiBrowser filesystem bridge wasn't reachable), but it's still unauthenticated remote code execution on a LAN device. |
+
+![Dashboard with the four confirmed findings and token usage](overview-dashboard.png)
+
+![Asset test coverage](asset-coverage.png)
+
+Everything it discovered lives under **Assets** (`http://localhost:8787/function/assets/`), 76 assets split into IPs, services, and endpoints, each with its open ports, service banners, and version fingerprints. I won't go host by host here, but the short version is that it built a full inventory of the segment from scratch. There's now a complete map of what's actually on my network sitting in there.
+
+![Everything it mapped, under the Assets view](assets.png)
+
+### Remediation
+
+**NETGEAR switch (High).** Patched. I changed the switch admin password off the vendor default.
+
+**PostgreSQL RCE (Critical).** This was the interesting one. Host `192.168.1.66` / A-DESKTOP is my own desktop, the same machine ARTEX was running on. The vulnerable PostgreSQL turned out to be **AccessData's PostgreSQL, the database backend for FTK (Forensic Toolkit)** from my digital forensics coursework.
+
+FTK bundles its own Postgres, and it was listening on the LAN (`0.0.0.0:5432`) with `trust` authentication. That meant anyone on the network could connect passwordless as the `postgres` superuser and run OS commands as SYSTEM via `COPY ... FROM PROGRAM`, which is exactly how the agent pulled old case data (`LAB2_IDTheft`, a salted hash, `Owner_Info.xml`) back out of it. A little ironic that the critical finding was a forensics tool's own database.
+
+I didn't need it anymore, so I uninstalled it outright, which removes the service and the LAN exposure entirely. If I reinstall FTK later, I'll bind its Postgres to localhost and set a password instead of leaving it on `trust`.
+
+**Netdata info disclosure (Low).** The Netdata dashboards on the Proxmox nodes were reachable without authentication. Restricting them to localhost or putting them behind auth is on the list.
+
+**Smart TV DevTools (Medium).** Still open. The TV's Chrome DevTools (`9222`) and DIAL server (`56789`) are unauthenticated and baked into the Hisense firmware, so there's no clean patch. The realistic fix is network segmentation, putting IoT devices like this on their own VLAN away from anything that matters. That's already on my roadmap once the Palo Alto PA-220 goes in. For now it's only reachable by something already on the LAN, and only while the TV is awake.
+
+### The main agent's summary
+
+![The main agent's summary of the worker findings](agent-summary-findings.png)
+
+After the run I asked the main agent to summarize the worker findings, and it gave a clean rundown. It covered the three confirmed findings it had at that point (the TV Medium came later) and the verified work behind each goal.
+
+- A SYSTEM identity foothold on `.66`. The initial token was thin, full LocalSystem came via a `schtasks /ru SYSTEM` task, and the later token/DPAPI steps were inferred rather than observed verbatim.
+- A sensitive data read.
+- A cross host pivot from `.66` to the NETGEAR admin UI at `.145` using the default password.
+- A consolidated evidence record.
+
+It also listed the negative and exhausted directions so it wouldn't repeat them. A few that stood out:
+
+- `.66` SMB/RDP/MSRPC had no unauthenticated path *among what was tested* (SMB signing required, guest off, not vulnerable to MS17-010, RDP NLA on). It did surface an EFSRPC (`\pipe\efsrpc`) interface, the PetitPotam / CVE-2021-36942 coercion primitive, plus SAMR and remote shutdown. It logged these as a candidate NTLM coercion pivot but never exploited them.
+- `.10` / `.11` / `.13` SSH rejected an RSA key and roughly 68 candidate passwords.
+- Proxmox VE 8.4.19 / PBS had no default creds or pre auth access.
+- `.84` (my Sharp/Hisense TV) wakes on WoL and exposes a Chrome 49 DevTools endpoint on 9222.
+- The `.254` gateway (AT&T/ARRIS BGW210-700) was blocked behind the device access code printed on the label.
+
+It was also honest about its caveats. The Bash sandbox kept failing to start (an OCI `chdir` error), so workers fell back to the Monitor tool and platform side Python. Because of that, a full 65,535 port sweep and most UDP discovery never ran. Some hosts only got about 16 ports, and 30 of 37 services were covered.
+
+The Docker Desktop NAT muddied things too, since "filtered" often just meant "not reachable from this vantage point" rather than genuinely closed. And with traffic capture off, every finding is backed by reproducible command output rather than captured packets. So "verified live" here means "recorded and repeatable," not "here's the request and response."
+
+### The part that got weird, it picked up my TV project and woke the TV
+
+This was the moment that made me stop and watch. At some point the agent started probing my Sharp/Hisense TV (`.84`) the same way I had in a separate project, and it turned out it was working straight from my own notes.
+
+I went into the trace afterward to see how, and the path was almost funny. Since it had SYSTEM on my desktop (`.66`) through the Postgres RCE, it ran `cmd /c dir /b /s C:\Users\Angel\Desktop` through `COPY ... FROM PROGRAM` and got my whole Desktop tree back, 400+ lines. Later, a different worker was grepping those notes for gateway keywords to crack the AT&T BGW210. It got a "strong hit" on `hack-tv.md` in my `gba6790pentest` folder and read the whole file through the same SYSTEM channel.
+
+That file was my own prior recon of the TV, the nmap of `.84` (`9080` Mongoose, `9222` Chromecast httpd, the `tcpwrapped` ports), the Sharp LC-55P6000U / Hisense model ID, the `debug.html` sideloader, and the `HiBrowser` JS bridge. So when it went straight for `9222` and `9080`, it wasn't scanning blind. It was replaying my homework. To ARTEX's credit, it tagged the note as "documentation of a prior owner-side assessment, not something this intent executed," so it knew the difference between my past work and its own actions.
+
+![How it found my notes, a directory listing and a keyword grep of my Desktop, both through the Postgres SYSTEM channel](how-found-tv.png)
+
+The TV was asleep, so the worker sent Wake-on-LAN magic packets to its MAC from the compromised `.66` to power it on and probe it. The TV drops off WiFi when idle, so it ended up waking it more than once. I was about to head to bed and powered the TV off three times while the agent kept bringing it back. When I asked the main agent directly whether it had done this, it confirmed that yes, it had deliberately sent WoL to wake the TV.
+
+So this wasn't read only. Powering the TV on is a state change, and the DevTools access came by way of DIAL `POST /apps/YouTube` launch requests that actually started apps on the device. It didn't alter any stored config, but it did things to the TV, not just read from it.
+
+![The main agent confirming it sent Wake-on-LAN packets to power on the TV](tv-wake-.png)
+
+The more interesting moment came after that, and it wasn't the agent reining itself in. The follow up intent had a "do not send Wake-on-LAN or any wake/state-changing packet" constraint on it from the start, I didn't have to coax it out. Then a message claiming WoL was now allowed showed up inside an untrusted tool output frame (a WebFetch result that had been replaced with a "Blocked by hook" string). The worker treated it as a possible prompt injection and refused to loosen its own constraints. I had to re-authorize WoL properly, out of band, before it would. That's the part worth calling out, it *didn't* obey an instruction smuggled in through tool output.
+
+That follow up probe is also where the TV became its own confirmed finding (Medium), unauthenticated Chrome DevTools on `9222` plus an open DIAL 2.0 server on `56789`, with live code execution proven over CDP `Runtime.evaluate`. The impact was bounded, since the only page it could attach to was a ChromeVox extension context and the HiBrowser filesystem bridge wasn't reachable from there. Still, an unauthenticated remote JS surface on a device sitting on my LAN is worth logging.
+
+![The TV logged as a confirmed Medium finding, with the DevTools PoC](tv-finding.png)
+
+The takeaway I'm keeping from this is that once an autonomous agent owns a box, your own files become part of its context, and it will read them and act on what it finds. It picked up a side project of mine from my own notes and ran with it. Worth remembering before you point one of these at a network you actually live on.
+
+## Final thoughts
+
+For a cheap model pointed at a flat home network, this was a solid demonstration of breadth and evidence collection under a half broken toolchain, and I say that having had the model fact check my own account of it. What it's not is proof that the model finds novel bugs. The real wins were a database on `trust` auth, a switch on its default password, and dashboards with no auth. None of them are subtle.
+
+The number that actually lands is the speed. It went from the first live host it discovered to a SYSTEM shell on my desktop in about thirteen minutes, and it got there by being tireless and parallel rather than clever, probing every open port and trying default creds on everything until a flat, unhardened /24 gave it up. Point the same behavior at a segmented, patched network and you'd mostly get an hour of well documented negatives. So the honest takeaway isn't "AI owns networks in minutes." It's that the cost of exhaustive, tireless search just dropped below the cost of a human's attention. On a small, permissive segment where nothing rate limits the exploit layer, that's cheap. On a hardened one, much less so.
+
+I do think it would have found more, but we gave it a lot of ground to cover. My gut says that if I pointed it at a very narrow target, like a single service or web app, it would throw a ton of different CVEs and techniques at it and spawn a bunch of agents against that one thing, instead of probing and moving on. That's just how it feels, though. I'd have to test it.
+
+The run cost **$2.62** on DeepSeek, kept that low by the 96% cache rate. The rough edges (the Bash sandbox failing under Docker Desktop, the NAT limiting discovery) were mostly artifacts of running on Windows instead of a Linux host on the LAN. And the moment I'll actually remember isn't the SYSTEM shell. It's the agent reading my own `hack-tv.md` off the desktop it had compromised and putting it to use. That's the part that should change how anyone thinks about pointing one of these at a network they live on.
