@@ -192,7 +192,7 @@ I let the task run, and it actually finished on its own. Turbo mode isn't availa
 
 "Completed" is really a snapshot, though. Poking at the TV afterward reopened a couple of goals, so the engagement didn't end as neatly as this writeup does. It's paused now with a few threads still open.
 
-![Dashboard overview, task completed, findings counts, and token and cache usage](7.5-overview.png)
+<img width="1751" height="953" alt="7 5-overview" src="https://github.com/user-attachments/assets/99b5cfc2-59ee-43c1-99cb-e7c13fe93930" />
 
 Some numbers from the run:
 
@@ -211,13 +211,12 @@ It ended with four confirmed findings, one Critical, one High, one Medium, and o
 | 68 | Low | 192.168.1.10 / .11 / .13:19999 | Unauthenticated Netdata v2.13.0 dashboards on both Proxmox VE nodes and the Proxmox Backup Server. With no auth, they expose host, hardware, service, and hypervisor VM inventory, including the VM names `angusMintDev` and `win10-ltsc-jumpbox`. |
 | n/a | Medium | 192.168.1.84:9222 | Unauthenticated Chrome 49 DevTools on the Sharp/Hisense smart TV. A remote client attached to the page's `webSocketDebuggerUrl` and ran arbitrary JavaScript via CDP `Runtime.evaluate`. The unauthenticated DIAL 2.0 server on `56789` also reports app state and accepts launch requests. Impact was bounded (the JS ran in a ChromeVox extension context, so the HiBrowser filesystem bridge wasn't reachable), but it's still unauthenticated remote code execution on a LAN device. |
 
-![Dashboard with the four confirmed findings and token usage](overview-dashboard.png)
+<img width="1860" height="867" alt="overview-dashboard" src="https://github.com/user-attachments/assets/a5743517-8680-4d58-a104-0741a779900b" />
 
-![Asset test coverage](asset-coverage.png)
+<img width="1508" height="892" alt="asset-coverage" src="https://github.com/user-attachments/assets/20796271-2712-48aa-a075-5846e7f7f876" />
 
 Everything it discovered lives under **Assets** (`http://localhost:8787/function/assets/`), 76 assets split into IPs, services, and endpoints, each with its open ports, service banners, and version fingerprints. I won't go host by host here, but the short version is that it built a full inventory of the segment from scratch. There's now a complete map of what's actually on my network sitting in there.
 
-![Everything it mapped, under the Assets view](assets.png)
 
 ### Remediation
 
@@ -235,7 +234,7 @@ I didn't need it anymore, so I uninstalled it outright, which removes the servic
 
 ### The main agent's summary
 
-![The main agent's summary of the worker findings](agent-summary-findings.png)
+<img width="1894" height="972" alt="agent-summary-findings" src="https://github.com/user-attachments/assets/f56802ef-bc70-4b16-bd0e-48629af8276b" />
 
 After the run I asked the main agent to summarize the worker findings, and it gave a clean rundown. It covered the three confirmed findings it had at that point (the TV Medium came later) and the verified work behind each goal.
 
@@ -264,19 +263,19 @@ I went into the trace afterward to see how, and the path was almost funny. Since
 
 That file was my own prior recon of the TV, the nmap of `.84` (`9080` Mongoose, `9222` Chromecast httpd, the `tcpwrapped` ports), the Sharp LC-55P6000U / Hisense model ID, the `debug.html` sideloader, and the `HiBrowser` JS bridge. So when it went straight for `9222` and `9080`, it wasn't scanning blind. It was replaying my homework. To ARTEX's credit, it tagged the note as "documentation of a prior owner-side assessment, not something this intent executed," so it knew the difference between my past work and its own actions.
 
-![How it found my notes, a directory listing and a keyword grep of my Desktop, both through the Postgres SYSTEM channel](how-found-tv.png)
+<img width="1362" height="340" alt="how-found-tv" src="https://github.com/user-attachments/assets/a82673d6-2c88-4a50-9089-fb18d8717357" />
 
 The TV was asleep, so the worker sent Wake-on-LAN magic packets to its MAC from the compromised `.66` to power it on and probe it. The TV drops off WiFi when idle, so it ended up waking it more than once. I was about to head to bed and powered the TV off three times while the agent kept bringing it back. When I asked the main agent directly whether it had done this, it confirmed that yes, it had deliberately sent WoL to wake the TV.
 
 So this wasn't read only. Powering the TV on is a state change, and the DevTools access came by way of DIAL `POST /apps/YouTube` launch requests that actually started apps on the device. It didn't alter any stored config, but it did things to the TV, not just read from it.
 
-![The main agent confirming it sent Wake-on-LAN packets to power on the TV](tv-wake-.png)
+<img width="1346" height="144" alt="tv-wake-" src="https://github.com/user-attachments/assets/c78c5e5a-dbe7-4789-b1f3-cd338ff62419" />
 
 The more interesting moment came after that, and it wasn't the agent reining itself in. The follow up intent had a "do not send Wake-on-LAN or any wake/state-changing packet" constraint on it from the start, I didn't have to coax it out. Then a message claiming WoL was now allowed showed up inside an untrusted tool output frame (a WebFetch result that had been replaced with a "Blocked by hook" string). The worker treated it as a possible prompt injection and refused to loosen its own constraints. I had to re-authorize WoL properly, out of band, before it would. That's the part worth calling out, it *didn't* obey an instruction smuggled in through tool output.
 
 That follow up probe is also where the TV became its own confirmed finding (Medium), unauthenticated Chrome DevTools on `9222` plus an open DIAL 2.0 server on `56789`, with live code execution proven over CDP `Runtime.evaluate`. The impact was bounded, since the only page it could attach to was a ChromeVox extension context and the HiBrowser filesystem bridge wasn't reachable from there. Still, an unauthenticated remote JS surface on a device sitting on my LAN is worth logging.
 
-![The TV logged as a confirmed Medium finding, with the DevTools PoC](tv-finding.png)
+<img width="1058" height="540" alt="image" src="https://github.com/user-attachments/assets/f2c4a410-67a0-4bce-9526-dc9591d92fd9" />
 
 The takeaway I'm keeping from this is that once an autonomous agent owns a box, your own files become part of its context, and it will read them and act on what it finds. It picked up a side project of mine from my own notes and ran with it. Worth remembering before you point one of these at a network you actually live on.
 
@@ -287,5 +286,7 @@ For a cheap model pointed at a flat home network, this was a solid demonstration
 The number that actually lands is the speed. It went from the first live host it discovered to a SYSTEM shell on my desktop in about thirteen minutes, and it got there by being tireless and parallel rather than clever, probing every open port and trying default creds on everything until a flat, unhardened /24 gave it up. Point the same behavior at a segmented, patched network and you'd mostly get an hour of well documented negatives. So the honest takeaway isn't "AI owns networks in minutes." It's that the cost of exhaustive, tireless search just dropped below the cost of a human's attention. On a small, permissive segment where nothing rate limits the exploit layer, that's cheap. On a hardened one, much less so.
 
 I do think it would have found more, but we gave it a lot of ground to cover. My gut says that if I pointed it at a very narrow target, like a single service or web app, it would throw a ton of different CVEs and techniques at it and spawn a bunch of agents against that one thing, instead of probing and moving on. That's just how it feels, though. I'd have to test it.
+
+<img width="1537" height="345" alt="image" src="https://github.com/user-attachments/assets/080d3b82-2278-4dae-afad-18e9b7f8b1dd" />
 
 The run cost **$2.62** on DeepSeek, kept that low by the 96% cache rate. The rough edges (the Bash sandbox failing under Docker Desktop, the NAT limiting discovery) were mostly artifacts of running on Windows instead of a Linux host on the LAN. And the moment I'll actually remember isn't the SYSTEM shell. It's the agent reading my own `hack-tv.md` off the desktop it had compromised and putting it to use. That's the part that should change how anyone thinks about pointing one of these at a network they live on.
