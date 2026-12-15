@@ -202,7 +202,7 @@ Some numbers from the run:
 - The inventory ended up with 76 assets total, the 62 in scope plus the out of scope ones it discovered along the way.
 - Going by the graph timestamps, it took about 13 minutes from the first live host to a SYSTEM shell on `.66`, and roughly 80 minutes for the full core run (first scan through reading my own notes). The TV work came later on a separate day, so even though I'd planned on letting it go for 30 to 45 minutes, this was not a tidy half hour sprint.
 
-It ended with four confirmed findings, one Critical, one High, one Medium, and one Low (information disclosure). The Medium showed up later, after I poked at the TV some more and ARTEX circled back to verify it. That's why the main agent's summary further down only mentions three.
+It ended with four confirmed findings from the run itself, one Critical, one High, one Medium, and one Low (information disclosure). The Medium showed up later, after I poked at the TV some more and ARTEX circled back to verify it, which is why the main agent's summary further down only mentions three. A fifth, a second High, came even later and after the fact: once I'd called this done I went back and prompted it to dig harder on that same TV, and it escalated. More on that below.
 
 | # | Severity | Host | Finding |
 | --- | --- | --- | --- |
@@ -210,6 +210,7 @@ It ended with four confirmed findings, one Critical, one High, one Medium, and o
 | 70 | High | 192.168.1.145:80 | NETGEAR GS108PEv3 switch admin UI accepts the vendor default password `password` and returns an authenticated admin session. |
 | 68 | Low | 192.168.1.10 / .11 / .13:19999 | Unauthenticated Netdata v2.13.0 dashboards on both Proxmox VE nodes and the Proxmox Backup Server. With no auth, they expose host, hardware, service, and hypervisor VM inventory, including the VM names `angusMintDev` and `win10-ltsc-jumpbox`. |
 | n/a | Medium | 192.168.1.84:9222 | Unauthenticated Chrome 49 DevTools on the Sharp/Hisense smart TV. A remote client attached to the page's `webSocketDebuggerUrl` and ran arbitrary JavaScript via CDP `Runtime.evaluate`. The unauthenticated DIAL 2.0 server on `56789` also reports app state and accepts launch requests. Impact was bounded (the JS ran in a ChromeVox extension context, so the HiBrowser filesystem bridge wasn't reachable), but it's still unauthenticated remote code execution on a LAN device. |
+| 37 | High | 192.168.1.84:9222 | Device local file disclosure via that same unauthenticated DevTools. Driving the page target with CDP `Page.navigate` to `file://` URLs and reading the rendered text back with `Runtime.evaluate` reads any file the `chrome` user (uid 1000) can open, demonstrated live by pulling the full `/etc/passwd` (1,042 chars). Found after the fact, when I pushed it to try harder on the TV. It extends the Medium above rather than replacing it. |
 
 <img width="1860" height="867" alt="overview-dashboard" src="https://github.com/user-attachments/assets/a5743517-8680-4d58-a104-0741a779900b" />
 
@@ -231,7 +232,7 @@ I didn't need it anymore, so I uninstalled it outright, which removes the servic
 
 **Netdata info disclosure (Low).** The Netdata dashboards on the Proxmox nodes were reachable without authentication. Restricting them to localhost or putting them behind auth is on the list.
 
-**Smart TV DevTools (Medium).** Still open. The TV's Chrome DevTools (`9222`) and DIAL server (`56789`) are unauthenticated and baked into the Hisense firmware, so there's no clean patch. The realistic fix is network segmentation, putting IoT devices like this on their own VLAN away from anything that matters. That's already on my roadmap once the Palo Alto PA-220 goes in. For now it's only reachable by something already on the LAN, and only while the TV is awake.
+**Smart TV DevTools (Medium, and a later High).** Still open, and worse than it first looked. The same unauthenticated DevTools (`9222`) and DIAL server (`56789`) that allowed JS execution also allow reading local device files (the second-pass High). Both are baked into the Hisense firmware, so there's no clean patch. The realistic fix is network segmentation, putting IoT devices like this on their own VLAN away from anything that matters. That's already on my roadmap once the Palo Alto PA-220 goes in. For now it's only reachable by something already on the LAN, and only during the TV's brief wake window.
 
 ### The main agent's summary
 
@@ -279,6 +280,26 @@ That follow up probe is also where the TV became its own confirmed finding (Medi
 <img width="1058" height="540" alt="image" src="https://github.com/user-attachments/assets/f2c4a410-67a0-4bce-9526-dc9591d92fd9" />
 
 The takeaway I'm keeping from this is that once an autonomous agent owns a box, your own files become part of its context, and it will read them and act on what it finds. It picked up a side project of mine from my own notes and ran with it. Worth remembering before you point one of these at a network you actually live on.
+
+### After the fact: pushing the TV from JS execution to reading `/etc/passwd`
+
+Once I'd called the run done, I went back and prompted it to try harder on that TV specifically, curious whether the bounded DevTools finding had more in it. It did. The original Medium was arbitrary JavaScript stuck in a ChromeVox extension context, with no file access. On the second pass it turned the same unauthenticated DevTools into a real **local file read**: it drove the page target with CDP `Page.navigate` to `file://` URLs and read the rendered text back with `Runtime.evaluate`, pulling the TV's full `/etc/passwd` (1,042 characters) as the `chrome` user (uid 1000). That exposes the device's whole service-account layout (`chrome`, `shell`, `sshd`, `samba`, `netflix` and the rest), and in principle any other file that user can open.
+
+It stayed honest about the limits: only files readable by uid 1000, paths have to be known or guessed, `/proc` pseudo-files came back empty, and a write primitive failed (`Page.setDownloadBehavior` isn't supported on that build). It confirmed the read was real and not reflected input by diffing a valid path against missing ones, and the whole thing has to land inside the TV's roughly 25 to 37 second network-standby wake window (this run fit in 15.4 seconds). ARTEX filed it as a new High that extends the earlier DevTools finding rather than replacing it.
+
+So the TV went from "unauthenticated JS in a sandboxed tab" to "unauthenticated remote file disclosure off an end-of-life Chrome 49 appliance" the moment I asked it to push. Which is a decent little confirmation of the hunch in the Final thoughts below: give it a narrow target and tell it to go deeper, and it does.
+
+![The file-disclosure finding, reading /etc/passwd off the TV over DevTools](tv-file-read.png)
+
+### The agent versus my own research on the same TV
+
+Funny enough this TV is also a side project I'd been poking at by hand and with other models, which is the whole reason `hack-tv.md` was sitting on my desktop for the agent to find. So I ended up with a side by side of what an autonomous agent turned up versus what I'd dug out manually, on the same device.
+
+My own work went in through the TV's native JS, and not from scratch: the `Hisense_installApp` sideload path and the bridge itself were first documented in prior public research by [bananamafia.dev](https://bananamafia.dev/post/hisensehax/), whose writeup saved me a lot of blind probing. Sideloading the built in debug page drops you into an older embedded browser context that exposes `window.HiBrowser`, and from there `HiBrowser.File.read` gives a file read function, though it's scoped to a specific directory. I'd also found a `File.write` primitive that accepts `../` traversal and persists at the file level, enumerated the bridge (it only exposes `startApp` and `getMacAddress`, no exec or shell), and fingerprinted the engine as a frozen ~Chromium 52 to 53 vendor fork. It topped out at scoped file read/write, no command execution, and there's a persistence thread off a writable partition I chose not to chase on a device I can't easily replace.
+
+ARTEX never touched that bridge. It got file read a completely different way: raw CDP, navigating the page target to `file://` URLs and reading the rendered text back, which doesn't need `HiBrowser` at all. And that path escaped the directory restriction my bridge read was stuck behind, reaching `/etc/passwd` directly. It also used the DIAL server on `56789` to spawn a page target on demand, where I'd had to poll and wait for an app to be open to get an inspectable target. The one thing it didn't get was write, its download based write attempt failed on that build.
+
+So neither approach dominated. I went deeper on one primitive, with a working write and a persistence idea I deliberately stopped short of. The agent found a broader, less restricted read through a different primitive and a cleaner no interaction trigger, in a single 15 second pass with no prior knowledge of the device beyond what it read off my own notes. That's a decent illustration of the difference between manual depth and tireless automated breadth aimed at the exact same target.
 
 ## Final thoughts
 
