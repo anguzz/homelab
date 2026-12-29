@@ -149,7 +149,9 @@ I thought about adding an alternate DNS server, but Windows doesn't treat it str
 Firefox can send its lookups straight to its own DNS provider and skip Pi-hole, so I set `Settings > Privacy & Security > DNS over HTTPS` to Off. The tradeoff is my ISP can see my DNS lookups, which I don't mind (for now). Later I can have Pi-hole encrypt its own upstream lookups with something like Unbound, and get both.
  
 ## Testing it on real sites
- 
+
+ <img width="1563" height="810" alt="image" src="https://github.com/user-attachments/assets/c557e2ad-379d-4271-b5bc-1150ee27c59f" />
+
 ### Hulu
  
 Hulu ads still played, since they're built into the stream and don't come from a separate ad domain. The funny part is that clicking through to the advertiser failed, because that link goes through `beacons.extremereach.io`, which didn't resolve.
@@ -198,9 +200,13 @@ I added `html-load.com` as a wildcard under `Domains`, but the ads just came bac
 pihole --wild html-load.com html-load.cc content-loader.com css-load.com error-report.com
 pihole --regex '(^|\.)adshield.*\.b-cdn\.net$'
 ```
- 
+
+ <img width="1264" height="704" alt="domains-blocked" src="https://github.com/user-attachments/assets/451eca1b-42a4-4a3a-b7be-1e7b21a71707" />
+
 Now the site throws a "please allow ads" popup and won't load the page at all. I'm fine with that, I don't actually care about the page, I just wanted those ads blocked regardless.
- 
+
+ <img width="1457" height="807" alt="Screenshot 2026-12-28 215417" src="https://github.com/user-attachments/assets/d0bf7dcb-f5f2-4590-a67c-9e1d3e87c9af" />
+
 ## Where Pi-hole stops
  
 Pi-hole can only block by domain. It can't do anything about ads served from the same place as the content, or a script inside the page. For that I added [uBlock Origin](https://addons.mozilla.org/en-US/firefox/addon/ublock-origin/) in Firefox, which works for Hulu.
