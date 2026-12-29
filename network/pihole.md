@@ -213,3 +213,9 @@ Pi-hole can only block by domain. It can't do anything about ads served from the
  
 So Pi-hole covers anything I point at it, and uBlock Origin picks up what's left in the browser.
  
+
+## Could've just used a public one
+
+I could also just use AdGuard's free public DNS servers, idk why I jumped through all these hoops: 94.140.14.14 and 94.140.15.15
+
+They block ads and trackers the same way with nothing to run. But with Pi-hole I administer it myself, so I pick the lists, block my own domains and see what my devices are looking up, which is nice I suppose.
