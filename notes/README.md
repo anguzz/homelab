@@ -1,10 +1,5 @@
 # Proxmox Notes 
 
-## Proxmox Cheatsheet 
-This page presents a list of commonly used commands for proxmox.
-
-https://sweworld.net/cheatsheets/proxmox/
-
 
 
 ## Qemu Agent

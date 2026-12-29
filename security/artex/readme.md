@@ -289,7 +289,7 @@ It stayed honest about the limits: only files readable by uid 1000, paths have t
 
 So the TV went from "unauthenticated JS in a sandboxed tab" to "unauthenticated remote file disclosure off an end-of-life Chrome 49 appliance" the moment I asked it to push. Which is a decent little confirmation of the hunch in the Final thoughts below: give it a narrow target and tell it to go deeper, and it does.
 
-![The file-disclosure finding, reading /etc/passwd off the TV over DevTools](tv-file-read.png)
+<img width="1575" height="422" alt="image" src="https://github.com/user-attachments/assets/23a67f31-8a17-4420-82fb-bb87acb60c20" />
 
 ### The agent versus my own research on the same TV
 
